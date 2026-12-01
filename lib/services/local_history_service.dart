@@ -95,6 +95,10 @@ abstract final class LocalHistoryService {
     final existingIdx = list.indexWhere((e) => itemKey(e) == key);
     final existing = existingIdx != -1 ? list.removeAt(existingIdx) : null;
 
+    final sameEpisode = existing != null &&
+        (item.history.cid == null ||
+            existing.history.cid == null ||
+            item.history.cid == existing.history.cid);
     item
       ..title = (item.title?.isNotEmpty == true)
           ? item.title
@@ -108,7 +112,7 @@ abstract final class LocalHistoryService {
           ? item.duration
           : existing?.duration
       ..videos ??= existing?.videos ?? 1
-      ..progress ??= existing?.progress
+      ..progress ??= sameEpisode ? existing.progress : 0
       ..viewAt ??= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
     list.insert(0, item);
@@ -176,6 +180,52 @@ abstract final class LocalHistoryService {
 
     list.insert(0, item);
     await _persistItem(item);
+    _notifyMineController();
+  }
+
+  /// 查询本地观看记录中已保存的播放进度（单位：毫秒），用于未登录续播。
+  /// 已看完（`-1`）或未记录时返回 `null`（从头播放）。
+  static int? getSavedProgressMs({
+    int? aid,
+    String? bvid,
+    int? cid,
+    int? epid,
+    int? seasonId,
+    VideoType? videoType,
+  }) {
+    if (Accounts.history.isLogin) return null;
+    final list = _ensureLoaded();
+    HistoryItemModel? matched;
+    if (videoType == VideoType.pgc || videoType == VideoType.pugv) {
+      final targetBusiness = videoType == VideoType.pgc ? 'pgc' : 'cheese';
+      for (final e in list) {
+        if (e.history.business == targetBusiness &&
+            ((epid != null && e.history.epid == epid) ||
+                (seasonId != null && e.kid == seasonId && epid == null) ||
+                (aid != null && e.history.oid == aid && epid == null))) {
+          matched = e;
+          break;
+        }
+      }
+    } else {
+      for (final e in list) {
+        if (e.history.business == 'archive' &&
+            ((aid != null && e.history.oid == aid) ||
+                (bvid != null && bvid.isNotEmpty && e.history.bvid == bvid))) {
+          if (cid != null &&
+              cid > 0 &&
+              e.history.cid != null &&
+              e.history.cid != cid) {
+            return null;
+          }
+          matched = e;
+          break;
+        }
+      }
+    }
+    final progress = matched?.progress;
+    if (progress == null || progress <= 0) return null;
+    return progress * Duration.millisecondsPerSecond;
   }
 
   /// 分页读取本地观看记录。

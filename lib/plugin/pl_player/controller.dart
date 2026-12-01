@@ -2655,6 +2655,24 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       position = Duration.zero;
     }
     _heartDuration = position.inSeconds;
+    if (isSeek &&
+        !isLive &&
+        !Accounts.history.isLogin &&
+        !Pref.historyPause &&
+        !isFileSource &&
+        dataStatus.value == DataStatus.loaded) {
+      unawaited(
+        LocalHistoryService.updateProgress(
+          aid: _aid,
+          bvid: _bvid,
+          cid: cid,
+          epid: _epid,
+          seasonId: _seasonId,
+          videoType: _videoType,
+          progress: position.inSeconds,
+        ),
+      );
+    }
 
     Future<void> seek() async {
       if (isSeek) {
@@ -3392,12 +3410,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     switch (type) {
       case .playing:
-        if (progress - _heartDuration >= 5) {
+        if ((progress - _heartDuration).abs() >= 5) {
           _heartDuration = progress;
           return send();
         }
       case .status:
-        if (progress - _heartDuration >= 2) {
+        if ((progress - _heartDuration).abs() >= 2) {
           _heartDuration = progress;
           return send();
         }
